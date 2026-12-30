@@ -1,0 +1,29 @@
+name: Verify Bearer access tokens
+on:
+  push:
+    branches: [ci/check-bearer-access-tokens]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out this revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check formatting
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp spotless:apply
+          git diff -- src
+      - name: Run plugin tests with Java 21
+        if: always()
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp verify
+      - name: Check for formatting changes
+        run: git diff --exit-code -- src
