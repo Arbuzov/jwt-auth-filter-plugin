@@ -24,6 +24,6 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          mvn -B -ntp verify
+          mvn -B -ntp -DforkCount=2 verify
       - name: Check for formatting changes
         run: git diff --exit-code -- src
