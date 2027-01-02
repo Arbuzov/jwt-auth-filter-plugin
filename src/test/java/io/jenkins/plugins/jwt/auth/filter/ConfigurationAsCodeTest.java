@@ -95,6 +95,8 @@ class ConfigurationAsCodeTest {
         assertNull(issuer2.getNameClaim(), "Second issuer name claim should be null (use default)");
         assertNull(issuer2.getEmailClaim(), "Second issuer email claim should be null (use default)");
         assertNull(issuer2.getGroupsClaim(), "Second issuer groups claim should be null (use default)");
+        assertNull(issuer2.getExpectedIssuer());
+        assertFalse(issuer2.isRequireBearerAccessToken());
         assertFalse(
                 issuer2.isGroupsFromSecurityRealm(), "Second issuer groupsFromSecurityRealm should default to false");
     }

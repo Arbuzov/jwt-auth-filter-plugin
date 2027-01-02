@@ -126,9 +126,19 @@ matching issuer and the claims accepted by another. This no longer works,
 even if both new settings are unset. Check that a single matching issuer
 accepts both the signature and the claims for each token you use.
 
-The HTTP authentication scheme is case-insensitive. If a Bearer token is
-ignored and Jenkins falls back to an existing session, the usual CSRF
-crumb requirement still applies to POST requests.
+### Upgrade note for POST requests
+
+The HTTP authentication scheme is case-insensitive. Even with strict mode
+off, Jenkins now applies its usual CSRF checks in two additional cases.
+
+- When Jenkins ignores a Bearer token (for example, because the audience
+  does not match), a POST without a valid crumb can return HTTP 403.
+  This applies to anonymous requests as well as requests using a session.
+- On a path with OAuth resource metadata, a signed-in user sending a POST
+  without an `Authorization` header now needs a valid crumb. Anonymous
+  requests without credentials still receive the HTTP 401 challenge.
+
+POST requests authenticated by a valid JWT remain exempt from crumb checks.
 
 ## Groups from the security realm
 

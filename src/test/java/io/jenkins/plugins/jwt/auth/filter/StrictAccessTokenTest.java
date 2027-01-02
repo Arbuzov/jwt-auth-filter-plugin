@@ -115,6 +115,20 @@ class StrictAccessTokenTest {
             rule.waitUntilNoActivity();
             assertNull(job.getLastBuild());
 
+            var buildResource = new ProtectedResourceMetadata("/job/probe/build");
+            buildResource.setAuthorizationServer(ISSUER);
+            config.setProtectedResources(List.of(buildResource));
+            var sessionBuild = new WebRequest(build.getUrl(), HttpMethod.POST);
+            assertEquals(403, client.loadWebResponse(sessionBuild).getStatusCode());
+            rule.waitUntilNoActivity();
+            assertNull(job.getLastBuild());
+            client.loadWebResponse(client.addCrumb(sessionBuild));
+            rule.waitUntilNoActivity();
+            assertEquals(1, job.getLastBuild().getNumber());
+            assertEquals(
+                    "bob", job.getLastBuild().getCause(Cause.UserIdCause.class).getUserId());
+            config.setProtectedResources(List.of());
+
             issuer.setRequireBearerAccessToken(true);
             who.setAdditionalHeader("Authorization", "bearer malformed");
             assertEquals(401, client.loadWebResponse(who).getStatusCode());
@@ -127,6 +141,58 @@ class StrictAccessTokenTest {
             assertTrue(challenge.getContentAsString().contains("invalid_token"));
             who.setAdditionalHeader("Authorization", "bEaReR " + token(key, b -> {}));
             assertTrue(client.loadWebResponse(who).getContentAsString().contains("\"name\":\"alice\""));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void overlappingIssuersKeepStrictValidationLocalToEachIssuer(JenkinsRule rule) throws Exception {
+        var firstKey = new RSAKeyGenerator(2048).keyID("first").generate();
+        var secondKey = new RSAKeyGenerator(2048).keyID("second").generate();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        serveKeys(server, "/first", firstKey);
+        serveKeys(server, "/second", secondKey);
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            var first = new Issuer(base + "/first", "other", "/**");
+            var second = new Issuer(base + "/second", AUDIENCE, "/**");
+            var config = JwtBearerTokenFilterConfiguration.getInstance();
+            config.setIssuers(List.of(first, second));
+            rule.jenkins.setSecurityRealm(rule.createDummySecurityRealm());
+            rule.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                    .grant(Jenkins.ADMINISTER)
+                    .everywhere()
+                    .to("alice"));
+            var job = rule.createFreeStyleProject("overlap");
+            job.addProperty(new ParametersDefinitionProperty(new StringParameterDefinition("TASK", "probe")));
+            String path = "job/overlap/buildWithParameters?TASK=probe";
+
+            // Only the first issuer accepts the signature and only the second accepts the audience.
+            String split = "Bearer " + token(firstKey, b -> {});
+            assertEquals(403, request(rule, path, split, true).statusCode());
+            rule.waitUntilNoActivity();
+            assertNull(job.getLastBuild());
+
+            String legacy = "Bearer "
+                    + token(secondKey, b -> b.issuer(null).expirationTime(null).claim("typ", null));
+            assertEquals(201, request(rule, path, legacy, true).statusCode());
+            rule.waitUntilNoActivity();
+            assertEquals(1, job.getLastBuild().getNumber());
+
+            first.setExpectedIssuer(ISSUER);
+            first.setRequireBearerAccessToken(true);
+            for (var order : List.of(List.of(first, second), List.of(second, first))) {
+                config.setIssuers(order);
+                assertEquals(401, request(rule, path, "Bearer malformed", true).statusCode());
+                assertEquals(201, request(rule, path, legacy, true).statusCode());
+                rule.waitUntilNoActivity();
+            }
+            assertEquals(3, job.getLastBuild().getNumber());
+            assertEquals(
+                    "alice",
+                    job.getLastBuild().getCause(Cause.UserIdCause.class).getUserId());
         } finally {
             server.stop(0);
         }

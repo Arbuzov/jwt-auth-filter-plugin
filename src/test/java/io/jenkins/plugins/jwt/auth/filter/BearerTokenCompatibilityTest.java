@@ -162,10 +162,19 @@ class BearerTokenCompatibilityTest {
     }
 
     @Test
-    void postWithoutCrumbStillChecksAudienceAfterSignatureVerification() throws Exception {
-        assertEquals("anonymous", whoAmI(claims().audience("other"), "POST").getString("name"));
+    void onlyAcceptedAudienceExemptsPostFromCrumb(JenkinsRule rule) throws Exception {
+        var wrongAudience = claims().audience("other");
+        var rejected = request(wrongAudience, "POST", endpoint);
+        assertEquals(403, rejected.statusCode(), rejected.body());
         assertNull(User.getById("alice", false));
-        assertEquals("alice", whoAmI(claims(), "POST").getString("name"));
+
+        URI withCrumb =
+                rule.createWebClient().createCrumbedUrl("whoAmI/api/json").toURI();
+        assertEquals(
+                "anonymous", identity(request(wrongAudience, "POST", withCrumb)).getString("name"));
+        assertNull(User.getById("alice", false));
+
+        assertEquals("alice", identity(request(claims(), "POST", endpoint)).getString("name"));
     }
 
     private static JWTClaimsSet.Builder claims() {
@@ -182,19 +191,22 @@ class BearerTokenCompatibilityTest {
     }
 
     private JSONObject whoAmI(JWTClaimsSet.Builder claims) throws Exception {
-        return whoAmI(claims, "GET");
+        return identity(request(claims, "GET", endpoint));
     }
 
-    private JSONObject whoAmI(JWTClaimsSet.Builder claims, String method) throws Exception {
+    private static JSONObject identity(HttpResponse<String> response) {
+        assertEquals(200, response.statusCode(), response.body());
+        return JSONObject.fromObject(response.body());
+    }
+
+    private HttpResponse<String> request(JWTClaimsSet.Builder claims, String method, URI uri) throws Exception {
         SignedJWT token = new SignedJWT(
                 new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.getKeyID()).build(), claims.build());
         token.sign(new ECDSASigner(key));
-        HttpRequest request = HttpRequest.newBuilder(endpoint)
+        HttpRequest request = HttpRequest.newBuilder(uri)
                 .method(method, HttpRequest.BodyPublishers.noBody())
                 .header("Authorization", "Bearer " + token.serialize())
                 .build();
-        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        assertEquals(200, response.statusCode(), response.body());
-        return JSONObject.fromObject(response.body());
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 }
