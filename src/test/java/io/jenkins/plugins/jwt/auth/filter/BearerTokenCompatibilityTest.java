@@ -36,12 +36,14 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 @WithJenkins
 class BearerTokenCompatibilityTest {
     private final HttpClient client = HttpClient.newHttpClient();
+    private JenkinsRule rule;
     private URI endpoint;
     private ECKey key;
     private Issuer issuer;
 
     @BeforeEach
     void configure(JenkinsRule rule, @TempDir Path directory) throws Exception {
+        this.rule = rule;
         rule.jenkins.setSecurityRealm(rule.createDummySecurityRealm());
         rule.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy());
         endpoint = rule.getURL().toURI().resolve("whoAmI/api/json");
@@ -162,7 +164,7 @@ class BearerTokenCompatibilityTest {
     }
 
     @Test
-    void onlyAcceptedAudienceExemptsPostFromCrumb(JenkinsRule rule) throws Exception {
+    void onlyAcceptedAudienceExemptsPostFromCrumb() throws Exception {
         var wrongAudience = claims().audience("other");
         var rejected = request(wrongAudience, "POST", endpoint);
         assertEquals(403, rejected.statusCode(), rejected.body());
